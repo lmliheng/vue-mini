@@ -1571,10 +1571,11 @@ var Vue = (function (exports) {
         }
     };
 
-    function baseCompile(template, option) {
+    function baseCompile(template, option = {}) {
         const ast = baseParse(template);
         // ast对象
         transform(ast, extend(option, { nodeTransforms: [transformElement, transformText] }));
+        console.log(ast);
         return {};
     }
 

@@ -1,1 +1,1 @@
-export declare function baseCompile(template: string, option: any): {};
+export declare function baseCompile(template: string, option?: {}): {};
