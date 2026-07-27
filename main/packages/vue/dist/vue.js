@@ -1,6 +1,211 @@
 var Vue = (function (exports) {
     'use strict';
 
+    /**
+     * parse
+     * 生成AST
+     *
+     * 再转化为js AST
+     */
+    function baseParse(content) {
+        // 生成parseContext
+        const context = createParseContext(content);
+        // 解析context
+        const children = parseChildren(context, []);
+        return createRoot(children);
+    }
+    function createParseContext(content) {
+        return {
+            source: content
+        };
+    }
+    function createRoot(children) {
+        return {
+            type: NodeTypes.ROOT,
+            children,
+            loc: {}
+        };
+    }
+    /**
+     * @节点类型
+     */
+    var NodeTypes;
+    (function (NodeTypes) {
+        NodeTypes[NodeTypes["ROOT"] = 0] = "ROOT";
+        NodeTypes[NodeTypes["ELEMENT"] = 1] = "ELEMENT";
+        NodeTypes[NodeTypes["TEXT"] = 2] = "TEXT";
+        NodeTypes[NodeTypes["COMMENT"] = 3] = "COMMENT";
+        NodeTypes[NodeTypes["SIMPLE_EXPRESSION"] = 4] = "SIMPLE_EXPRESSION";
+        NodeTypes[NodeTypes["INTERPOLATION"] = 5] = "INTERPOLATION";
+        NodeTypes[NodeTypes["ATTRIBUTE"] = 6] = "ATTRIBUTE";
+        NodeTypes[NodeTypes["DIRECTIVE"] = 7] = "DIRECTIVE";
+        // containers
+        NodeTypes[NodeTypes["COMPOUND_EXPRESSION"] = 8] = "COMPOUND_EXPRESSION";
+        NodeTypes[NodeTypes["IF"] = 9] = "IF";
+        NodeTypes[NodeTypes["IF_BRANCH"] = 10] = "IF_BRANCH";
+        NodeTypes[NodeTypes["FOR"] = 11] = "FOR";
+        NodeTypes[NodeTypes["TEXT_CALL"] = 12] = "TEXT_CALL";
+        // codegen
+        NodeTypes[NodeTypes["VNODE_CALL"] = 13] = "VNODE_CALL";
+        NodeTypes[NodeTypes["JS_CALL_EXPRESSION"] = 14] = "JS_CALL_EXPRESSION";
+        NodeTypes[NodeTypes["JS_OBJECT_EXPRESSION"] = 15] = "JS_OBJECT_EXPRESSION";
+        NodeTypes[NodeTypes["JS_PROPERTY"] = 16] = "JS_PROPERTY";
+        NodeTypes[NodeTypes["JS_ARRAY_EXPRESSION"] = 17] = "JS_ARRAY_EXPRESSION";
+        NodeTypes[NodeTypes["JS_FUNCTION_EXPRESSION"] = 18] = "JS_FUNCTION_EXPRESSION";
+        NodeTypes[NodeTypes["JS_CONDITIONAL_EXPRESSION"] = 19] = "JS_CONDITIONAL_EXPRESSION";
+        NodeTypes[NodeTypes["JS_CACHE_EXPRESSION"] = 20] = "JS_CACHE_EXPRESSION";
+        // ssr codegen
+        NodeTypes[NodeTypes["JS_BLOCK_STATEMENT"] = 21] = "JS_BLOCK_STATEMENT";
+        NodeTypes[NodeTypes["JS_TEMPLATE_LITERAL"] = 22] = "JS_TEMPLATE_LITERAL";
+        NodeTypes[NodeTypes["JS_IF_STATEMENT"] = 23] = "JS_IF_STATEMENT";
+        NodeTypes[NodeTypes["JS_ASSIGNMENT_EXPRESSION"] = 24] = "JS_ASSIGNMENT_EXPRESSION";
+        NodeTypes[NodeTypes["JS_SEQUENCE_EXPRESSION"] = 25] = "JS_SEQUENCE_EXPRESSION";
+        NodeTypes[NodeTypes["JS_RETURN_STATEMENT"] = 26] = "JS_RETURN_STATEMENT";
+    })(NodeTypes || (NodeTypes = {}));
+    var ElementTypes;
+    (function (ElementTypes) {
+        ElementTypes[ElementTypes["ELEMENT"] = 0] = "ELEMENT";
+        ElementTypes[ElementTypes["COMPONENT"] = 1] = "COMPONENT";
+        // 插槽
+        ElementTypes[ElementTypes["SLOT"] = 2] = "SLOT";
+        //template
+        ElementTypes[ElementTypes["TEMPLATE"] = 3] = "TEMPLATE";
+    })(ElementTypes || (ElementTypes = {}));
+    var TagType;
+    (function (TagType) {
+        TagType[TagType["Start"] = 0] = "Start";
+        TagType[TagType["End"] = 1] = "End";
+    })(TagType || (TagType = {}));
+    /**
+     * 对标签处理的入口函数
+     * 有parseChildren和parseTag函数
+     */
+    // NOTE: context: ParseContext
+    function parseElement(context, ancestors) {
+        const element = parseTag(context, TagType.Start);
+        ancestors.push(element);
+        const children = parseChildren(context, ancestors);
+        ancestors.pop();
+        element.children = children;
+        if (startWithEndTagOpen(context.source, element.tag)) {
+            parseTag(context, TagType.End);
+        }
+        // 处理完后返回element
+        return element;
+    }
+    /**
+     * 解析标签
+     */
+    function parseTag(context, type) {
+        // NOTE： 这个正则表达式是什么意思
+        const match = /^<\/?([a-z][^\r\n\t\f />]*)/i.exec(context.source);
+        const tag = match[1];
+        advanceBy(context, match[0].length);
+        let isSelfClosing = startWith(context.source, '/>');
+        advanceBy(context, isSelfClosing ? 2 : 1);
+        let tagType = ElementTypes.ELEMENT;
+        return {
+            type: NodeTypes.ELEMENT,
+            tag,
+            tagType,
+            // 属性的解析待处理
+            props: []
+        };
+    }
+    /**
+     * 核心函数
+     */
+    function parseChildren(context, ancestors) {
+        const nodes = [];
+        //NOTE : 这个while做了什么
+        while (!isEnd(context, ancestors)) {
+            const s = context.source;
+            let node;
+            if (startWith(s, '{{')) ;
+            else if (s[0] === '<') {
+                if (/[a-z]/i.test(s[1])) {
+                    node = parseElement(context, ancestors);
+                }
+            }
+            // 如果node不存在，那么tokens是文本节点
+            if (!node) {
+                node = parseText(context);
+            }
+            pushNode(nodes, node);
+        }
+        return nodes;
+    }
+    /**
+     * @advanceBy
+     * 起到一种状态的转变，在多个函数里使用，表示context.source的不断截短
+     * 对context的source属性 从numberofcharacters到末尾的索引截取
+     */
+    function advanceBy(context, numberOfCharacters) {
+        const { source } = context;
+        context.source = source.slice(numberOfCharacters);
+    }
+    /**
+     * 从<结束,
+     *
+     */
+    function parseText(context) {
+        const endTokens = ['<', '{{'];
+        let endIndex = context.source.length;
+        // 找到最后一个结束标志，如果是...<{{...，得到{{的索引
+        for (let i = 0; i < endTokens.length; i++) {
+            const index = context.source.indexOf(endTokens[i], 1);
+            if (index !== -1 && endIndex > index) {
+                endIndex = index;
+            }
+        }
+        const content = parseTextData(context, endIndex);
+        return {
+            type: NodeTypes.TEXT,
+            content
+        };
+    }
+    function parseTextData(context, length) {
+        const rawText = context.source.slice(0, length);
+        // context.source 后移length单位长度
+        advanceBy(context, length);
+        return rawText;
+    }
+    /**
+     * startwith
+     * 也就是startswith
+     */
+    function startWith(source, searchString) {
+        return source.startsWith(searchString);
+    }
+    /**
+     *
+     * ancestors是什么,是一个数组
+     */
+    // context: ParserContext
+    function isEnd(context, ancestors) {
+        const s = context.source;
+        if (startWith(s, '</')) {
+            for (let i = ancestors.length - 1; i >= 0; i--) {
+                if (startWithEndTagOpen(s, ancestors[i].tag)) {
+                    return true;
+                }
+            }
+        }
+        return !s;
+    }
+    /**
+     *
+     */
+    function startWithEndTagOpen(source, tag) {
+        return ((startWith(source, '</')) &&
+            (source.slice(2, 2 + tag.length).toLowerCase() === tag.toLowerCase()) &&
+            (/[\t\r\n\f />]/.test(source[2 + tag.length] || '>')));
+    }
+    function pushNode(nodes, node) {
+        nodes.push(node);
+    }
+
+    const isText = (node) => node.type === NodeTypes.INTERPOLATION || node.type === NodeTypes.TEXT;
     const isOn = (key) => /^on{^a-z}/.test(key);
     const isString = (value) => typeof value === 'string';
     const isArray = (value) => value instanceof Array;
@@ -1209,217 +1414,172 @@ var Vue = (function (exports) {
     };
 
     /**
-     * parse
-     * 生成AST
-     *
-     * 再转化为js AST
+     * @判断代码是否只有一个根标签
+     * @param root
+     * @param child
+     * @returns
      */
-    function baseParse(content) {
-        // 生成parseContext
-        const context = createParseContext(content);
-        // 解析context
-        const children = parseChildren(context, []);
-        return createRoot(children);
+    function isSingleElementRoot(root, child) {
+        const { children } = root;
+        return children.length === 1 && child.type === NodeTypes.ELEMENT;
     }
-    function createParseContext(content) {
-        return {
-            source: content
-        };
-    }
-    function createRoot(children) {
-        return {
-            type: NodeTypes.ROOT,
-            children,
-            loc: {}
-        };
+
+    /**
+     * @将ast转化为js的ast
+     * @root传入AST对象
+     * @option
+     */
+    function transform(root, option) {
+        const context = createTransformContext(root, option);
+        traverseNode(root, context);
+        createRootCodegen(root);
+        root.helpers = [...context.helpers.keys()];
+        root.components = [];
+        root.directives = [];
+        root.imports = [];
+        root.temps = [];
+        root.cached = [];
     }
     /**
-     * @节点类型
+     * @创建transformContext对象
+     * @param root
+     * @param param1
+     * @returns
      */
-    var NodeTypes;
-    (function (NodeTypes) {
-        NodeTypes[NodeTypes["ROOT"] = 0] = "ROOT";
-        NodeTypes[NodeTypes["ELEMENT"] = 1] = "ELEMENT";
-        NodeTypes[NodeTypes["TEXT"] = 2] = "TEXT";
-        NodeTypes[NodeTypes["COMMENT"] = 3] = "COMMENT";
-        NodeTypes[NodeTypes["SIMPLE_EXPRESSION"] = 4] = "SIMPLE_EXPRESSION";
-        NodeTypes[NodeTypes["INTERPOLATION"] = 5] = "INTERPOLATION";
-        NodeTypes[NodeTypes["ATTRIBUTE"] = 6] = "ATTRIBUTE";
-        NodeTypes[NodeTypes["DIRECTIVE"] = 7] = "DIRECTIVE";
-        // containers
-        NodeTypes[NodeTypes["COMPOUND_EXPRESSION"] = 8] = "COMPOUND_EXPRESSION";
-        NodeTypes[NodeTypes["IF"] = 9] = "IF";
-        NodeTypes[NodeTypes["IF_BRANCH"] = 10] = "IF_BRANCH";
-        NodeTypes[NodeTypes["FOR"] = 11] = "FOR";
-        NodeTypes[NodeTypes["TEXT_CALL"] = 12] = "TEXT_CALL";
-        // codegen
-        NodeTypes[NodeTypes["VNODE_CALL"] = 13] = "VNODE_CALL";
-        NodeTypes[NodeTypes["JS_CALL_EXPRESSION"] = 14] = "JS_CALL_EXPRESSION";
-        NodeTypes[NodeTypes["JS_OBJECT_EXPRESSION"] = 15] = "JS_OBJECT_EXPRESSION";
-        NodeTypes[NodeTypes["JS_PROPERTY"] = 16] = "JS_PROPERTY";
-        NodeTypes[NodeTypes["JS_ARRAY_EXPRESSION"] = 17] = "JS_ARRAY_EXPRESSION";
-        NodeTypes[NodeTypes["JS_FUNCTION_EXPRESSION"] = 18] = "JS_FUNCTION_EXPRESSION";
-        NodeTypes[NodeTypes["JS_CONDITIONAL_EXPRESSION"] = 19] = "JS_CONDITIONAL_EXPRESSION";
-        NodeTypes[NodeTypes["JS_CACHE_EXPRESSION"] = 20] = "JS_CACHE_EXPRESSION";
-        // ssr codegen
-        NodeTypes[NodeTypes["JS_BLOCK_STATEMENT"] = 21] = "JS_BLOCK_STATEMENT";
-        NodeTypes[NodeTypes["JS_TEMPLATE_LITERAL"] = 22] = "JS_TEMPLATE_LITERAL";
-        NodeTypes[NodeTypes["JS_IF_STATEMENT"] = 23] = "JS_IF_STATEMENT";
-        NodeTypes[NodeTypes["JS_ASSIGNMENT_EXPRESSION"] = 24] = "JS_ASSIGNMENT_EXPRESSION";
-        NodeTypes[NodeTypes["JS_SEQUENCE_EXPRESSION"] = 25] = "JS_SEQUENCE_EXPRESSION";
-        NodeTypes[NodeTypes["JS_RETURN_STATEMENT"] = 26] = "JS_RETURN_STATEMENT";
-    })(NodeTypes || (NodeTypes = {}));
-    var ElementTypes;
-    (function (ElementTypes) {
-        ElementTypes[ElementTypes["ELEMENT"] = 0] = "ELEMENT";
-        ElementTypes[ElementTypes["COMPONENT"] = 1] = "COMPONENT";
-        // 插槽
-        ElementTypes[ElementTypes["SLOT"] = 2] = "SLOT";
-        //template
-        ElementTypes[ElementTypes["TEMPLATE"] = 3] = "TEMPLATE";
-    })(ElementTypes || (ElementTypes = {}));
-    var TagType;
-    (function (TagType) {
-        TagType[TagType["Start"] = 0] = "Start";
-        TagType[TagType["End"] = 1] = "End";
-    })(TagType || (TagType = {}));
-    /**
-     * 对标签处理的入口函数
-     * 有parseChildren和parseTag函数
-     */
-    // NOTE: context: ParseContext
-    function parseElement(context, ancestors) {
-        const element = parseTag(context, TagType.Start);
-        ancestors.push(element);
-        const children = parseChildren(context, ancestors);
-        ancestors.pop();
-        element.children = children;
-        if (startWithEndTagOpen(context.source, element.tag)) {
-            parseTag(context, TagType.End);
+    function createTransformContext(root, { nodeTransforms = [] }) {
+        const context = {
+            nodeTransforms,
+            root,
+            helpers: new Map(),
+            currentNode: root,
+            parent: null,
+            childIndex: 0,
+            helper(name) {
+                const count = context.helpers.get(name) || 0;
+                context.helpers.set(name, count + 1);
+                return name;
+            },
+        };
+        return context;
+    }
+    function traverseNode(node, context) {
+        context.currentNode = node;
+        // 获取每个node的transform转换方法
+        const { nodeTransforms } = context;
+        const exitFns = [];
+        for (let i = 0; i < nodeTransforms.length; i++) {
+            const onExit = nodeTransforms[i](node, context);
+            if (onExit) {
+                exitFns.push(onExit);
+            }
         }
-        // 处理完后返回element
-        return element;
+        // 根据node.type选择不同的处理
+        switch (node.type) {
+            case NodeTypes.ELEMENT:
+            case NodeTypes.ROOT:
+                traverseChildren(node, context);
+                break;
+        }
+        context.currentNode = node;
+        let i = exitFns.length;
+        while (i--) {
+            exitFns[i]();
+        }
     }
+    function traverseChildren(parent, context) {
+        parent.children.forEach((node, index) => {
+            context.parent = parent;
+            context.childIndex = index;
+            traverseNode(node, context);
+        });
+    }
+    function createRootCodegen(root) {
+        const { children } = root;
+        // 一个根节点的处理
+        if (children.length === 1) {
+            const child = children[0];
+            if (isSingleElementRoot(root, child) && child.codegenNode) {
+                const codegenNode = child.codegenNode;
+                root.codegenNode = codegenNode;
+            }
+        }
+    }
+
     /**
-     * 解析标签
+     * @transformElement是做什么的
+     * 返回一个函数
      */
-    function parseTag(context, type) {
-        // NOTE： 这个正则表达式是什么意思
-        const match = /^<\/?([a-z][^\r\n\t\f />]*)/i.exec(context.source);
-        const tag = match[1];
-        advanceBy(context, match[0].length);
-        let isSelfClosing = startWith(context.source, '/>');
-        advanceBy(context, isSelfClosing ? 2 : 1);
-        let tagType = ElementTypes.ELEMENT;
+    const transformElement = (node, context) => {
+        return function postTransformElement() {
+        };
+    };
+
+    /**
+     * ast.ts
+     */
+    /**
+     *
+     * @param children
+     * @param loc
+     * @returns 返回对象
+     */
+    function createCompoundEXpression(children, loc) {
         return {
-            type: NodeTypes.ELEMENT,
-            tag,
-            tagType,
-            // 属性的解析待处理
-            props: []
+            type: NodeTypes.COMPOUND_EXPRESSION,
+            loc,
+            children
         };
     }
+
     /**
-     * 核心函数
+     * @transformText不理解是什么作用
+     * @param node
+     * @param context
+     * @returns 一个函数
      */
-    function parseChildren(context, ancestors) {
-        const nodes = [];
-        //NOTE : 这个while做了什么
-        while (!isEnd(context, ancestors)) {
-            const s = context.source;
-            let node;
-            if (startWith(s, '{{')) ;
-            else if (s[0] === '<') {
-                if (/[a-z]/i.test(s[1])) {
-                    node = parseElement(context, ancestors);
+    const transformText = (node, context) => {
+        if (node.type === NodeTypes.ROOT ||
+            node.type === NodeTypes.ELEMENT ||
+            node.type === NodeTypes.FOR ||
+            node.type === NodeTypes.IF_BRANCH) {
+            return () => {
+                const children = node.children;
+                let currentContainer;
+                for (let i = 0; i < children.length; i++) {
+                    const child = children[i];
+                    if (isText(child)) {
+                        for (let j = i + 1; j < children.length; j++) {
+                            const next = children[i];
+                            // 当前节点child和next都是text
+                            if (isText(next)) {
+                                if (!currentContainer) {
+                                    currentContainer = children[i] = createCompoundEXpression([child], child.loc);
+                                }
+                                currentContainer.children.push(`+`, next);
+                                children.splice(j, 1);
+                                j--;
+                            }
+                            else {
+                                //next不是text
+                                currentContainer = undefined;
+                                break;
+                            }
+                        }
+                    }
                 }
-            }
-            // 如果node不存在，那么tokens是文本节点
-            if (!node) {
-                node = parseText(context);
-            }
-            pushNode(nodes, node);
+            };
         }
-        return nodes;
-    }
-    /**
-     * @advanceBy
-     * 起到一种状态的转变，在多个函数里使用，表示context.source的不断截短
-     * 对context的source属性 从numberofcharacters到末尾的索引截取
-     */
-    function advanceBy(context, numberOfCharacters) {
-        const { source } = context;
-        context.source = source.slice(numberOfCharacters);
-    }
-    /**
-     * 从<结束,
-     *
-     */
-    function parseText(context) {
-        const endTokens = ['<', '{{'];
-        let endIndex = context.source.length;
-        // 找到最后一个结束标志，如果是...<{{...，得到{{的索引
-        for (let i = 0; i < endTokens.length; i++) {
-            const index = context.source.indexOf(endTokens[i], 1);
-            if (index !== -1 && endIndex > index) {
-                endIndex = index;
-            }
-        }
-        const content = parseTextData(context, endIndex);
-        return {
-            type: NodeTypes.TEXT,
-            content
-        };
-    }
-    function parseTextData(context, length) {
-        const rawText = context.source.slice(0, length);
-        // context.source 后移length单位长度
-        advanceBy(context, length);
-        return rawText;
-    }
-    /**
-     * startwith
-     * 也就是startswith
-     */
-    function startWith(source, searchString) {
-        return source.startsWith(searchString);
-    }
-    /**
-     *
-     * ancestors是什么,是一个数组
-     */
-    // context: ParserContext
-    function isEnd(context, ancestors) {
-        const s = context.source;
-        if (startWith(s, '</')) {
-            for (let i = ancestors.length - 1; i >= 0; i--) {
-                if (startWithEndTagOpen(s, ancestors[i].tag)) {
-                    return true;
-                }
-            }
-        }
-        return !s;
-    }
-    /**
-     *
-     */
-    function startWithEndTagOpen(source, tag) {
-        return ((startWith(source, '</')) &&
-            (source.slice(2, 2 + tag.length).toLowerCase() === tag.toLowerCase()) &&
-            (/[\t\r\n\f />]/.test(source[2 + tag.length] || '>')));
-    }
-    function pushNode(nodes, node) {
-        nodes.push(node);
-    }
+    };
 
     function baseCompile(template, option) {
         const ast = baseParse(template);
-        console.log('ast:', ast);
+        // ast对象
+        transform(ast, extend(option, { nodeTransforms: [transformElement, transformText] }));
         return {};
     }
 
     function compile(template, options) {
-        return baseCompile(template);
+        return baseCompile(template, options);
     }
 
     exports.Comment = Comment$1;

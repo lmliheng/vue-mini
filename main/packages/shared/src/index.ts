@@ -1,3 +1,4 @@
+import { NodeTypes } from "packages/compiler-core/src/parse"
 
 export function sum(...args) {
     let sum = 0
@@ -7,7 +8,7 @@ export function sum(...args) {
     return sum
 }
 
-
+export const isText = (node) => node.type === NodeTypes.INTERPOLATION || node.type === NodeTypes.TEXT
 export const isOn = (key: string) => /^on{^a-z}/.test(key)
 export const isString = (value: unknown): boolean => typeof value === 'string'
 export const isArray = (value: unknown): boolean => value instanceof Array

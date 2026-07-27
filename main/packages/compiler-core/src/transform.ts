@@ -1,4 +1,4 @@
-
+import { isSingleElementRoot } from "./hoistStatic"
 import { NodeTypes } from "./parse"
 /**
  * @将ast转化为js的ast
@@ -8,6 +8,13 @@ import { NodeTypes } from "./parse"
 export function transform(root, option) {
     const context: TransformContext = createTransformContext(root, option)
     traverseNode(root, context)
+    createRootCodegen(root)
+    root.helpers = [...context.helpers.keys()]
+    root.components = []
+    root.directives = []
+    root.imports = []
+    root.temps = []
+    root.cached = []
 }
 
 export interface TransformContext {
@@ -101,3 +108,17 @@ export function traverseChildren(parent, context: TransformContext) {
 
 }
 
+
+
+function createRootCodegen(root) {
+    const { children } = root
+
+    // 一个根节点的处理
+    if (children.length === 1) {
+        const child = children[0]
+        if (isSingleElementRoot(root, child) && child.codegenNode) {
+            const codegenNode = child.codegenNode
+            root.codegenNode = codegenNode
+        }
+    }
+}
