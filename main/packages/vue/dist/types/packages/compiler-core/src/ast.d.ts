@@ -1,6 +1,3 @@
-/**
- * ast.ts
- */
 import { NodeTypes } from "./parse";
 /**
  *
@@ -11,5 +8,11 @@ import { NodeTypes } from "./parse";
 export declare function createCompoundEXpression(children: any, loc: any): {
     type: NodeTypes;
     loc: any;
+    children: any;
+};
+export declare function createVNodeCall(context: any, tag: any, props?: any, children?: any): {
+    type: NodeTypes;
+    tag: any;
+    props: any;
     children: any;
 };

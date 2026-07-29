@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+
+<head>
+    <title>test-compile AST transform generate测试</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+</head>
+
+<body>
+    <div id="app">
+
+    </div>
+</body>
+
+<script>
+    // 打印parse出的ast
+
+    const { compile, render, h } = Vue
+    // 暂时不能解析有属性的标签
+    // const template = `<div>哈哈</div>`
+    const template = `<div style='color:red'>哈哈</div>`
+    const renderFn = compile(template)
+    console.log(String(renderFn))
+    let component = {
+        render: renderFn
+    }
+    let vnode = h(component)
+    render(vnode, document.querySelector('#app'))
+
+
+</script>
+
+</html>

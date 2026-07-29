@@ -1505,18 +1505,16 @@ var Vue = (function (exports) {
         }
     }
 
+    const CREATE_ELEMENT_VNODE = Symbol('createElementVNode');
+    const CREATE_VNODE = Symbol('createVNode');
     /**
-     * @transformElement是做什么的
-     * 返回一个函数
+     * @
      */
-    const transformElement = (node, context) => {
-        return function postTransformElement() {
-        };
+    const helperNameMap = {
+        [CREATE_ELEMENT_VNODE]: 'createElementVNode',
+        [CREATE_VNODE]: 'createVNode'
     };
 
-    /**
-     * ast.ts
-     */
     /**
      *
      * @param children
@@ -1530,6 +1528,36 @@ var Vue = (function (exports) {
             children
         };
     }
+    function createVNodeCall(context, tag, props, children) {
+        if (context) {
+            context.helper(CREATE_ELEMENT_VNODE);
+        }
+        return {
+            type: NodeTypes.VNODE_CALL,
+            tag,
+            props,
+            children
+        };
+    }
+
+    /**
+     * @transformElement是做什么的
+     * 返回一个函数
+     */
+    const transformElement = (node, context) => {
+        return function postTransformElement() {
+            node = context.currentNode;
+            if (node.type !== NodeTypes.ELEMENT) {
+                return;
+            }
+            const { tag } = node;
+            // vnodeTag = "div"
+            let vnodeTag = `"${tag}"`;
+            let vnodeProps = [];
+            let vnodeChildren = node.children;
+            node.codegenNode = createVNodeCall(context, vnodeTag, vnodeProps, vnodeChildren);
+        };
+    };
 
     /**
      * @transformText不理解是什么作用
@@ -1571,23 +1599,180 @@ var Vue = (function (exports) {
         }
     };
 
+    /**
+     * 返回VNode生成函数
+     * @param ssr
+     * @param isComponent
+     */
+    function getVNodeHelper(ssr, isComponent) {
+        return ssr || isComponent ? CREATE_VNODE : CREATE_ELEMENT_VNODE;
+    }
+
+    // symbol Symbol
+    const aliasHelper = (s) => `${helperNameMap[s]}:_${helperNameMap[s]}`;
+    /**
+     * @生成Render函数
+     */
+    function generate(ast) {
+        const context = createCodegenContext(ast);
+        // 获取方法
+        const { push, newline, indent, deindent } = context;
+        genFunctionPreamble(context);
+        const functionName = `render`;
+        const args = ['_ctx', '_cache'];
+        const signature = args.join(',');
+        push(`function ${functionName}(${signature}){`);
+        indent();
+        const hasHelpers = ast.helpers.length > 0;
+        if (hasHelpers) {
+            push(`const { ${ast.helpers.map(aliasHelper).join(',')}}=Vue`);
+            push(`\n`);
+            newline();
+        }
+        newline();
+        push(`return `);
+        if (ast.codegenNode) {
+            genNode(ast.codegenNode, context);
+        }
+        else {
+            push(`null`);
+        }
+        deindent();
+        push(`}`);
+        return {
+            ast,
+            code: context.code
+        };
+    }
+    /**
+     * @codegenContext的构建
+     */
+    function createCodegenContext(ast) {
+        const context = {
+            code: ``,
+            runtimeGlobalName: 'Vue',
+            source: ast.loc.source,
+            // indent 缩进
+            indentLevel: 0,
+            helper(key) {
+                return `_${helperNameMap[key]}`;
+            },
+            push(code) {
+                context.code += code;
+            },
+            newline() {
+                newline(context.indentLevel);
+            },
+            //NOTE
+            indent() {
+                newline(++context.indentLevel);
+            },
+            deindent() {
+                newline(--context.indentLevel);
+            }
+        };
+        function newline(n) {
+            context.code += `\n` + ` `.repeat(n);
+        }
+        return context;
+    }
+    /**
+     * 生成const _Vue=...
+     */
+    function genFunctionPreamble(context) {
+        const { push, newline, runtimeGlobalName } = context;
+        const VueBinding = runtimeGlobalName;
+        push(`const _Vue=${VueBinding}\n`);
+        newline();
+        push(`return `);
+    }
+    function genNode(node, context) {
+        switch (node.type) {
+            case NodeTypes.VNODE_CALL:
+                genVNodeCall(node, context);
+                break;
+            case NodeTypes.TEXT:
+                genText(node, context);
+                break;
+        }
+    }
+    function genText(node, context) {
+        context.push(JSON.stringify(node.content), node);
+    }
+    function genVNodeCall(node, context) {
+        const { push, helper } = context;
+        const { tag, props, children, patchFlag, dynamicProps, isComponent } = node;
+        const callHelper = getVNodeHelper(context.isSSR, isComponent);
+        // push方法不对
+        push(helper(callHelper) + `(`, node);
+        const args = genNullableArgs([tag, props, children, patchFlag, dynamicProps]);
+        genNodeList(args, context);
+        push(`)`);
+    }
+    function genNullableArgs(args) {
+        let i = args.length;
+        while (i--) {
+            if (args[i] !== null)
+                break;
+        }
+        return args.slice(0, i + 1).map((arg) => arg || `null`);
+    }
+    function genNodeList(nodes, context) {
+        const { push, newline } = context;
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i];
+            if (isString(node)) {
+                push(node);
+            }
+            else if (isArray(node)) {
+                genNodeListAsArray(node, context);
+            }
+            else {
+                genNode(node, context);
+            }
+            if (i < nodes.length - 1) {
+                push(', ');
+            }
+        }
+    }
+    function genNodeListAsArray(nodes, context) {
+        context.push(`[`);
+        genNodeList(nodes, context);
+        context.push(']');
+    }
+
     function baseCompile(template, option = {}) {
         const ast = baseParse(template);
         // ast对象
         transform(ast, extend(option, { nodeTransforms: [transformElement, transformText] }));
         console.log(ast);
-        return {};
+        return generate(ast);
     }
 
+    // import { createVNode } from "packages/runtime-core/src/vnode";
     function compile(template, options) {
         return baseCompile(template, options);
+    }
+
+    /**
+     * @将compile生成的函数字符串变成函数导出到vue/src/index.ts
+     * @param template
+     * @param options
+     * @returns
+     */
+    function compileToFunction(template, options) {
+        const { code } = compile(template, options);
+        // new Function(args:string[])
+        const render = new Function(code)();
+        return render;
     }
 
     exports.Comment = Comment$1;
     exports.Fragment = Fragment;
     exports.Text = Text$1;
-    exports.compile = compile;
+    exports.compile = compileToFunction;
     exports.computed = computed;
+    exports.createElementVNode = createVNode;
     exports.effect = effect;
     exports.h = h;
     exports.quenePreFlushCb = quenePreFlushCb;

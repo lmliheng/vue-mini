@@ -1,8 +1,10 @@
 import { isArray, isString } from "@vue/shared"
 import { NodeTypes } from "./parse"
 import { getVNodeHelper } from "./utils"
+import { helperNameMap } from "./runtimeHelpers"
 
-const aliasHelper = (s: Symbol) => `${helperNameMap[s]}:_${helperNameMap[s]}`
+// symbol Symbol
+const aliasHelper = (s: symbol) => `${helperNameMap[s]}:_${helperNameMap[s]}`
 
 /**
  * @生成Render函数
@@ -13,15 +15,14 @@ export function generate(ast) {
     const { push, newline, indent, deindent } = context
 
     genFunctionPreamble(context)
-
     const functionName = `render`
     const args = ['_ctx', '_cache']
-    const signature = args.join('')
+    const signature = args.join(',')
     push(`function ${functionName}(${signature}){`)
     indent()
-    const hasHelpers = ast.helper.length > 0
+    const hasHelpers = ast.helpers.length > 0
     if (hasHelpers) {
-        push(`const { ${ast.helper.map(aliasHelper).join(',')}}=Vue`)
+        push(`const { ${ast.helpers.map(aliasHelper).join(',')}}=Vue`)
         push(`\n`)
         newline()
 
@@ -57,7 +58,7 @@ function createCodegenContext(ast) {
         indentLevel: 0,
 
         helper(key) {
-            return `_helperNameMap[key]}`
+            return `_${helperNameMap[key]}`
         },
 
         push(code) {
@@ -91,7 +92,6 @@ function createCodegenContext(ast) {
 function genFunctionPreamble(context) {
 
     const { push, newline, runtimeGlobalName } = context
-
     const VueBinding = runtimeGlobalName
     push(`const _Vue=${VueBinding}\n`)
     newline()
