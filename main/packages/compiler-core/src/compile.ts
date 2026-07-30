@@ -7,6 +7,7 @@ import { generate } from './codegen'
 
 export function baseCompile(template: string, option = {}) {
     const ast = baseParse(template)
+  
     // ast对象
     transform(ast, extend(option, { nodeTransforms: [transformElement, transformText] }))
     console.log(ast)

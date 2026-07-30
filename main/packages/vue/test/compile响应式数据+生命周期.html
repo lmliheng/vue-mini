@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>test-Vue Compile 响应式数据 生命周期数据更新</title>
+    <script src="../dist/vue.js"></script>
+</head>
+
+<body>
+    <div id="app"></div>
+
+</body>
+
+<script>
+    const { compile, render, h } = Vue
+    const template = `<div>Hello {{msg}}</div>`
+    const renderFn = compile(template)
+    console.log(String(renderFn))
+    // options API
+    const component = {
+        data() {
+            return {
+                msg: 'this is a reactive data'
+            }
+
+        },
+        created() {
+            setTimeout(() => {
+                this.msg = '我更新了'
+            }, 1000)
+        },
+        render: renderFn
+    }
+    render(h(component), document.querySelector('#app'))
+</script>
+
+</html>

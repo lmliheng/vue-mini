@@ -20,7 +20,7 @@ export const transformText = (node, context) => {
                 const child = children[i]
                 if (isText(child)) {
                     for (let j = i + 1; j < children.length; j++) {
-                        const next = children[i]
+                        const next = children[j]
                         // 当前节点child和next都是text
                         if (isText(next)) {
                             if (!currentContainer) {

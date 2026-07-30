@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>源码-Vue Compile 响应式数据</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+</head>
+
+<body>
+    <div id="app"></div>
+
+</body>
+
+<script>
+    const { compile, render,h } = Vue
+    const template = `<div class="container">
+        <h1>Hello, Vue!</h1>
+        <p>{{msg}}</p>
+    </div>`
+    const renderFn = compile(template)
+    // options API
+    const component = {
+        data() {
+            return {
+                msg: 'this is a reactive data'
+            }
+
+        },
+        render: renderFn
+    }
+    render(h(component),document.querySelector('#app'))
+
+</script>
+
+</html>

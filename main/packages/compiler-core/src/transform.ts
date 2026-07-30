@@ -1,5 +1,6 @@
 import { isSingleElementRoot } from "./hoistStatic"
 import { NodeTypes } from "./parse"
+import { TO_DISPLAY_STRING } from "./runtimeHelpers"
 /**
  * @将ast转化为js的ast
  * @root传入AST对象
@@ -84,6 +85,9 @@ export function traverseNode(node, context: TransformContext) {
 
         case NodeTypes.ROOT:
             traverseChildren(node, context)
+            break
+        case NodeTypes.INTERPOLATION:
+            context.helper(TO_DISPLAY_STRING)
             break
     }
 

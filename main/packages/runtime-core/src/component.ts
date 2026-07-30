@@ -70,7 +70,7 @@ function applyOptions(instance) {
     const {
         data: dataOptions,
         beforeCreate,
-        create,
+        created,
         beforeMount,
         mounted
     } = instance.type
@@ -87,8 +87,8 @@ function applyOptions(instance) {
         }
     }
 
-    if (create) {
-        callHook(create, instance.data)
+    if (created) {
+        callHook(created, instance.data)
     }
 
     // NOTE: 这种写法

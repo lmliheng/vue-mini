@@ -173,10 +173,10 @@ function baseCreateRenderer(option: RendererOptions) {
                 i++
             }
         }
-        
+
         else {
             //NOTE: 乱序
-           
+
         }
     }
 
@@ -198,7 +198,8 @@ function baseCreateRenderer(option: RendererOptions) {
             children = children.split('')
         }
         for (let i = 0; i < children.length; i++) {
-            const child = normalizeVNode(children[i])
+            // normalizeVNode 的结果写回 children 数组
+            const child = (children[i] = normalizeVNode(children[i]))
             // const child = (children = normalizeVNode(children[i]))
             patch(null, child, container, anchor)
         }

@@ -1,4 +1,3 @@
-export declare function sum(...args: any[]): number;
 export declare const isText: (node: any) => boolean;
 export declare const isOn: (key: string) => boolean;
 export declare const isString: (value: unknown) => boolean;
@@ -12,6 +11,7 @@ export declare const extend: {
     <T extends {}, U, V, W>(target: T, source1: U, source2: V, source3: W): T & U & V & W;
     (target: object, ...sources: any[]): any;
 };
+export declare const toDisplayString: (val: unknown) => string;
 /**
  * @空对象
  */

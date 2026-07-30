@@ -137,7 +137,9 @@ function parseChildren(context: ParseContext, ancestors) {
     while (!isEnd(context, ancestors)) {
         const s = context.source
         let node
-        if (startWith(s, '{{')) {
+
+        if (startWith(s, '{{')) {// 处理插值表达式
+            node = parseInterpolation(context)
 
         } else if (s[0] === '<') {
             if (/[a-z]/i.test(s[1] as string)) {
@@ -236,4 +238,26 @@ function startWithEndTagOpen(source: string, tag: string): boolean {
 
 function pushNode(nodes, node): void {
     nodes.push(node)
+}
+
+/**
+ * @处理interpolation数据
+ */
+function parseInterpolation(context: ParseContext) {
+    const [open, close] = ['{{', '}}']
+    advanceBy(context, 2)// open.length
+
+    const closeIndex = context.source.indexOf(close, 2)// 越过{{
+    const preTrimContent = parseTextData(context, closeIndex)
+    const content = preTrimContent.trim()
+    advanceBy(context, 2)
+    return {
+        type: NodeTypes.INTERPOLATION,
+        content: {
+            type: NodeTypes.SIMPLE_EXPRESSION,
+            isStatic: false,
+            content
+        }
+    }
+
 }

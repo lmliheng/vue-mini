@@ -121,7 +121,9 @@ var Vue = (function (exports) {
         while (!isEnd(context, ancestors)) {
             const s = context.source;
             let node;
-            if (startWith(s, '{{')) ;
+            if (startWith(s, '{{')) { // 处理插值表达式
+                node = parseInterpolation(context);
+            }
             else if (s[0] === '<') {
                 if (/[a-z]/i.test(s[1])) {
                     node = parseElement(context, ancestors);
@@ -204,7 +206,33 @@ var Vue = (function (exports) {
     function pushNode(nodes, node) {
         nodes.push(node);
     }
+    /**
+     * @处理interpolation数据
+     */
+    function parseInterpolation(context) {
+        const [open, close] = ['{{', '}}'];
+        advanceBy(context, 2); // open.length
+        const closeIndex = context.source.indexOf(close, 2); // 越过{{
+        const preTrimContent = parseTextData(context, closeIndex);
+        const content = preTrimContent.trim();
+        advanceBy(context, 2);
+        return {
+            type: NodeTypes.INTERPOLATION,
+            content: {
+                type: NodeTypes.SIMPLE_EXPRESSION,
+                isStatic: false,
+                content
+            }
+        };
+    }
 
+    // export function sum(...args) {
+    //     let sum = 0
+    //     for (let i = 0; i < arguments.length; i++) {
+    //         sum += arguments[i]
+    //     }
+    //     return sum
+    // }
     const isText = (node) => node.type === NodeTypes.INTERPOLATION || node.type === NodeTypes.TEXT;
     const isOn = (key) => /^on{^a-z}/.test(key);
     const isString = (value) => typeof value === 'string';
@@ -213,6 +241,7 @@ var Vue = (function (exports) {
     const isObject = (value) => value !== null && typeof value === 'object';
     const hasChanged = (newVal, oldVal) => !Object.is(newVal, oldVal);
     const extend = Object.assign;
+    const toDisplayString = (val) => String(val);
     /**
      * @空对象
      */
@@ -764,16 +793,16 @@ var Vue = (function (exports) {
     }
     /**
      *
-     *
      * instance 的vnode属性和render属性
      */
     function renderComponentRoot(instance) {
-        const { vnode, render, data } = instance;
+        // with
+        const { vnode, render, data = {} } = instance;
         let result;
         try {
             if (vnode.shapeFlag & ShapeFlags.STATEFUL_COMPONENT) {
                 // render!()是什么写法
-                result = normalizeVNode(render.call(data));
+                result = normalizeVNode(render.call(data, data));
             }
         }
         catch (err) {
@@ -874,7 +903,7 @@ var Vue = (function (exports) {
     }
     function applyOptions(instance) {
         // instance type的data属性 和 dataOptions使用同一内存
-        const { data: dataOptions, beforeCreate, create, beforeMount, mounted } = instance.type;
+        const { data: dataOptions, beforeCreate, created, beforeMount, mounted } = instance.type;
         if (beforeCreate) {
             callHook(beforeCreate, instance.data);
         }
@@ -885,8 +914,8 @@ var Vue = (function (exports) {
                 instance.data = reactive(data);
             }
         }
-        if (create) {
-            callHook(create, instance.data);
+        if (created) {
+            callHook(created, instance.data);
         }
         // NOTE: 这种写法
         function registerLifecycleHook(register, hook) {
@@ -1041,7 +1070,8 @@ var Vue = (function (exports) {
                 children = children.split('');
             }
             for (let i = 0; i < children.length; i++) {
-                const child = normalizeVNode(children[i]);
+                // normalizeVNode 的结果写回 children 数组
+                const child = (children[i] = normalizeVNode(children[i]));
                 // const child = (children = normalizeVNode(children[i]))
                 patch(null, child, container, anchor);
             }
@@ -1424,6 +1454,19 @@ var Vue = (function (exports) {
         return children.length === 1 && child.type === NodeTypes.ELEMENT;
     }
 
+    const CREATE_ELEMENT_VNODE = Symbol('createElementVNode');
+    const CREATE_VNODE = Symbol('createVNode');
+    const TO_DISPLAY_STRING = Symbol('toDisplayString');
+    /**
+     * @保存节点处理方法
+     * @用来标注节点要经过哪些处理流程
+     */
+    const helperNameMap = {
+        [CREATE_ELEMENT_VNODE]: 'createElementVNode',
+        [CREATE_VNODE]: 'createVNode',
+        [TO_DISPLAY_STRING]: 'toDisplayString'
+    };
+
     /**
      * @将ast转化为js的ast
      * @root传入AST对象
@@ -1479,6 +1522,9 @@ var Vue = (function (exports) {
             case NodeTypes.ROOT:
                 traverseChildren(node, context);
                 break;
+            case NodeTypes.INTERPOLATION:
+                context.helper(TO_DISPLAY_STRING);
+                break;
         }
         context.currentNode = node;
         let i = exitFns.length;
@@ -1504,16 +1550,6 @@ var Vue = (function (exports) {
             }
         }
     }
-
-    const CREATE_ELEMENT_VNODE = Symbol('createElementVNode');
-    const CREATE_VNODE = Symbol('createVNode');
-    /**
-     * @
-     */
-    const helperNameMap = {
-        [CREATE_ELEMENT_VNODE]: 'createElementVNode',
-        [CREATE_VNODE]: 'createVNode'
-    };
 
     /**
      *
@@ -1577,7 +1613,7 @@ var Vue = (function (exports) {
                     const child = children[i];
                     if (isText(child)) {
                         for (let j = i + 1; j < children.length; j++) {
-                            const next = children[i];
+                            const next = children[j];
                             // 当前节点child和next都是text
                             if (isText(next)) {
                                 if (!currentContainer) {
@@ -1623,6 +1659,8 @@ var Vue = (function (exports) {
         const signature = args.join(',');
         push(`function ${functionName}(${signature}){`);
         indent();
+        push(`with (_ctx){`);
+        indent();
         const hasHelpers = ast.helpers.length > 0;
         if (hasHelpers) {
             push(`const { ${ast.helpers.map(aliasHelper).join(',')}}=Vue`);
@@ -1637,6 +1675,8 @@ var Vue = (function (exports) {
         else {
             push(`null`);
         }
+        deindent();
+        push(`}`);
         deindent();
         push(`}`);
         return {
@@ -1660,13 +1700,21 @@ var Vue = (function (exports) {
             push(code) {
                 context.code += code;
             },
+            /**
+             * 换行
+             */
             newline() {
                 newline(context.indentLevel);
             },
-            //NOTE
+            /**
+             * 缩进 + 换行
+             */
             indent() {
                 newline(++context.indentLevel);
             },
+            /**
+             * 取消缩进 + 换行
+             */
             deindent() {
                 newline(--context.indentLevel);
             }
@@ -1686,8 +1734,23 @@ var Vue = (function (exports) {
         newline();
         push(`return `);
     }
+    /**
+     *
+     */
     function genNode(node, context) {
         switch (node.type) {
+            // 复合表达式
+            case NodeTypes.SIMPLE_EXPRESSION:
+                genExpression(node, context);
+                break;
+            // 
+            case NodeTypes.INTERPOLATION:
+                genInterpolation(node, context);
+                break;
+            // 处理{{}}
+            case NodeTypes.COMPOUND_EXPRESSION:
+                genCompoundExpression(node, context);
+                break;
             case NodeTypes.VNODE_CALL:
                 genVNodeCall(node, context);
                 break;
@@ -1740,6 +1803,27 @@ var Vue = (function (exports) {
         genNodeList(nodes, context);
         context.push(']');
     }
+    function genCompoundExpression(node, context) {
+        for (let i = 0; i < node.children.length; i++) {
+            const child = node.children[i];
+            if (isString(child)) {
+                context.push(child);
+            }
+            else {
+                genNode(child, context);
+            }
+        }
+    }
+    function genExpression(node, context) {
+        const { content, isStatic } = node;
+        context.push(isStatic ? JSON.stringify(content) : content, node);
+    }
+    function genInterpolation(node, context) {
+        const { push, helper } = context;
+        push(`${helper(TO_DISPLAY_STRING)}(`);
+        genNode(node.content, context);
+        push(`)`);
+    }
 
     function baseCompile(template, option = {}) {
         const ast = baseParse(template);
@@ -1779,6 +1863,7 @@ var Vue = (function (exports) {
     exports.reactive = reactive;
     exports.ref = ref;
     exports.render = render;
+    exports.toDisplayString = toDisplayString;
     exports.watch = watch;
 
     return exports;
