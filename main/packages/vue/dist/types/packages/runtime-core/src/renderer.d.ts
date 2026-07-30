@@ -28,4 +28,9 @@ export interface RendererOptions {
  */
 export declare function createRenderer(option: RendererOptions): {
     render: (vnode: any, container: any) => void;
+    createApp: (rootComponent: any, rootProps?: null) => {
+        _component: any;
+        _container: null;
+        mount(rootContainer: unknown): any;
+    };
 };

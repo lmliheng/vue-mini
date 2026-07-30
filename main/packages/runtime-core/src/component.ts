@@ -52,11 +52,19 @@ function setupStatefulComponent(instance) {
 }
 
 function finishComponentSetup(instance) {
-    const component = instance.type
+    const Component = instance.type
 
     // 组件不存在时才重新赋值
     if (!instance.render) {
-        instance.render = component.render
+        // 存在编辑器，并且组件中不包含 render 函数，同时包含 template 模板，则直接使用编辑器进行编辑，得到 render 函数
+        if (compile && !Component.render) {
+            if (Component.template) {
+                // 这里就是 runtime 模块和 compile 模块结合点
+                const template = Component.template
+                Component.render = compile(template)
+            }
+        }
+        instance.render = Component.render
     }
 
     // NOTE: 改变options中的this指向
@@ -111,4 +119,17 @@ export function handleSetResult(instance, setupResult) {
     }
     finishComponentSetup(instance)
 
+}
+
+
+/**
+ * 编辑器实例
+ */
+let compile
+
+/**
+ * 用来注册编译器的运行时
+ */
+export function registerRuntimeCompiler(_compile: any) {
+    compile = _compile
 }

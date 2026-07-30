@@ -1006,10 +1006,18 @@ var Vue = (function (exports) {
         }
     }
     function finishComponentSetup(instance) {
-        const component = instance.type;
+        const Component = instance.type;
         // 组件不存在时才重新赋值
         if (!instance.render) {
-            instance.render = component.render;
+            // 存在编辑器，并且组件中不包含 render 函数，同时包含 template 模板，则直接使用编辑器进行编辑，得到 render 函数
+            if (compile$1 && !Component.render) {
+                if (Component.template) {
+                    // 这里就是 runtime 模块和 compile 模块结合点
+                    const template = Component.template;
+                    Component.render = compile$1(template);
+                }
+            }
+            instance.render = Component.render;
         }
         // NOTE: 改变options中的this指向
         applyOptions(instance);
@@ -1045,6 +1053,36 @@ var Vue = (function (exports) {
             instance.render = setupResult;
         }
         finishComponentSetup(instance);
+    }
+    /**
+     * 编辑器实例
+     */
+    let compile$1;
+    /**
+     * 用来注册编译器的运行时
+     */
+    function registerRuntimeCompiler(_compile) {
+        compile$1 = _compile;
+    }
+
+    /**
+     * 创建 app 实例，这是一个闭包函数
+     */
+    function createAppAPI(render) {
+        return function createApp(rootComponent, rootProps = null) {
+            const app = {
+                _component: rootComponent,
+                _container: null,
+                // 挂载方法
+                mount(rootContainer) {
+                    // 直接通过 createVNode 方法构建 vnode
+                    const vnode = createVNode(rootComponent, rootProps);
+                    // 通过 render 函数进行挂载
+                    render(vnode, rootContainer);
+                }
+            };
+            return app;
+        };
     }
 
     /**
@@ -1444,7 +1482,11 @@ var Vue = (function (exports) {
             container._vnode = vnode;
         };
         // 这样返回...
-        return { render };
+        return {
+            render,
+            //   hydrate,
+            createApp: createAppAPI(render)
+        };
     }
     /**
      * 获取最长递增子序列下标
@@ -1698,18 +1740,48 @@ var Vue = (function (exports) {
         return key in el;
     }
 
+    const RendererOptions = extend({ patchProp }, nodeOps);
+    let renderer;
     /**
      * @首次调用并缓存，后续使用避免再次创建
      * 使用nodeops和patch可以实现平台迁移，如小程序，webGL等
      */
-    const RendererOptions = extend({ patchProp }, nodeOps);
-    let renderer;
     function ensureRenderer() {
         return renderer || (renderer = createRenderer(RendererOptions));
     }
+    /**
+     * 创建并生成 app 实例
+     */
+    const createApp = (...args) => {
+        const app = ensureRenderer().createApp(...args);
+        // 获取到 mount 挂载方法
+        const { mount } = app;
+        // 对该方法进行重构，标准化 container，在重新触发 mount 进行挂载
+        app.mount = (containerOrSelector) => {
+            const container = normalizeContainer(containerOrSelector);
+            if (!container)
+                return;
+            mount(container);
+        };
+        return app;
+    };
+    /**
+     * 导出render
+     * @param args
+     */
     const render = (...args) => {
         ensureRenderer().render(...args);
     };
+    /**
+     * 标准化 container 容器
+     */
+    function normalizeContainer(container) {
+        if (isString(container)) {
+            const res = document.querySelector(container);
+            return res;
+        }
+        return container;
+    }
 
     /**
      * @判断代码是否只有一个根标签
@@ -2443,12 +2515,17 @@ var Vue = (function (exports) {
         const render = new Function(code)();
         return render;
     }
+    /**
+     * 注册 compiler
+     */
+    registerRuntimeCompiler(compileToFunction);
 
     exports.Comment = Comment$1;
     exports.Fragment = Fragment;
     exports.Text = Text$1;
     exports.compile = compileToFunction;
     exports.computed = computed;
+    exports.createApp = createApp;
     exports.createCommentVNode = createCommentVNode;
     exports.createElementVNode = createVNode;
     exports.effect = effect;

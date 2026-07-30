@@ -12,6 +12,8 @@ import { createComponentInstance, setupComponent } from "./component";
 import { ReactiveEffect } from "packages/reactivity/src/effect";
 import { quenePreFlushCb } from "./scheduler";
 
+import { createAppAPI } from "./apiCreateApp";
+
 export interface RendererOptions {
     /**
      * 更新dom中属性部分
@@ -492,7 +494,11 @@ function baseCreateRenderer(option: RendererOptions) {
     }
 
     // 这样返回...
-    return { render }
+    return {
+        render,
+        //   hydrate,
+        createApp: createAppAPI(render)
+    }
 
 }
 

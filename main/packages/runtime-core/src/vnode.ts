@@ -8,7 +8,7 @@ import { ShapeFlags } from "packages/shared/src/shapeFlags"
  * 创建注释节点
  */
 export function createCommentVNode(text) {
-	return createVNode(Comment, null, text)
+    return createVNode(Comment, null, text)
 }
 
 // TODO: vnode的 __v_skip是什么属性，在哪个文件里定义的
@@ -31,7 +31,7 @@ export const Comment = Symbol('Comment')
 /**
  * @h函数构建vnode的主要逻辑
  */
-export function createVNode(type, props, children): VNode {
+export function createVNode(type, props, children?): VNode {
     if (props) {
         let { class: klass, style } = props
         if (klass && !isString(klass)) {

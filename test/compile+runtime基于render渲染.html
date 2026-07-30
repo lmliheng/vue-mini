@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>源码-Vue Compile 和 runtime 协同工作</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+</head>
+
+<body>
+    <div id="app"></div>
+
+</body>
+
+<script>
+    const { createApp } = Vue
+    const APP = {
+        render() {
+            return h('div', 'hello world')
+        }
+    }
+    // createApp接受app中的rederFn或者template属性
+    const app = createApp(APP)
+    app.mount('#app')
+</script>
+
+</html>

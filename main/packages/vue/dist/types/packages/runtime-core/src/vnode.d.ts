@@ -16,7 +16,7 @@ export declare const Comment: unique symbol;
 /**
  * @h函数构建vnode的主要逻辑
  */
-export declare function createVNode(type: any, props: any, children: any): VNode;
+export declare function createVNode(type: any, props: any, children?: any): VNode;
 /**
  * @处理h函数参数里的children属性
  * 改变shapeFlag

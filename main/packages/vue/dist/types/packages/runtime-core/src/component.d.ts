@@ -21,3 +21,7 @@ export declare function createComponentInstance(vnode: any): {
  */
 export declare function setupComponent(instance: any): void;
 export declare function handleSetResult(instance: any, setupResult: any): void;
+/**
+ * 用来注册编译器的运行时
+ */
+export declare function registerRuntimeCompiler(_compile: any): void;
