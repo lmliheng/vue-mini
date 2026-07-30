@@ -3,7 +3,7 @@
  */
 
 import { ShapeFlags } from "packages/shared/src/shapeFlags";
-import { Fragment, isSameVNodeType, isVNode, normalizeChildren } from "./vnode";
+import { Fragment, isSameVNodeType, isVNode, normalizeChildren, Text, Comment } from "./vnode";
 import { nodeOps } from "packages/runtime-dom/src/nodeOps";
 import { EMPTY_OBJ, isString } from '@vue/shared'
 import { patchProp } from "packages/runtime-dom/src/patchProp";

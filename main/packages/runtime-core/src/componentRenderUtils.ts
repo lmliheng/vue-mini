@@ -4,7 +4,7 @@
  */
 
 import { isObject } from "@vue/shared";
-import { createVNode } from "./vnode";
+import { createVNode, Text } from "./vnode";
 import { ShapeFlags } from "packages/shared/src/shapeFlags";
 
 export function normalizeVNode(child) {

@@ -796,12 +796,12 @@ var Vue = (function (exports) {
      * 创建注释节点
      */
     function createCommentVNode(text) {
-        return createVNode(Comment$1, null, text);
+        return createVNode(Comment, null, text);
     }
     // 组件: 进入isObeject 进入shapefalgs.stateful_comonent
     const Fragment = Symbol('Fragment'); // 段
-    const Text$1 = Symbol('Text');
-    const Comment$1 = Symbol('Comment');
+    const Text = Symbol('Text');
+    const Comment = Symbol('Comment');
     /**
      * @h函数构建vnode的主要逻辑
      */
@@ -2520,9 +2520,9 @@ var Vue = (function (exports) {
      */
     registerRuntimeCompiler(compileToFunction);
 
-    exports.Comment = Comment$1;
+    exports.Comment = Comment;
     exports.Fragment = Fragment;
-    exports.Text = Text$1;
+    exports.Text = Text;
     exports.compile = compileToFunction;
     exports.computed = computed;
     exports.createApp = createApp;
