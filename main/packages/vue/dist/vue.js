@@ -8,13 +8,13 @@ var Vue = (function (exports) {
      * 再转化为js AST
      */
     function baseParse(content) {
-        // 生成parseContext
-        const context = createParseContext(content);
+        // 生成ParserContext
+        const context = createParserContext(content);
         // 解析context
         const children = parseChildren(context, []);
         return createRoot(children);
     }
-    function createParseContext(content) {
+    function createParserContext(content) {
         return {
             source: content
         };
@@ -80,7 +80,7 @@ var Vue = (function (exports) {
      * 对标签处理的入口函数
      * 有parseChildren和parseTag函数
      */
-    // NOTE: context: ParseContext
+    // NOTE: context: ParserContext
     function parseElement(context, ancestors) {
         const element = parseTag(context, TagType.Start);
         ancestors.push(element);
@@ -101,6 +101,10 @@ var Vue = (function (exports) {
         const match = /^<\/?([a-z][^\r\n\t\f />]*)/i.exec(context.source);
         const tag = match[1];
         advanceBy(context, match[0].length);
+        // 处理指令
+        advanceSpaces(context);
+        let props = parseAttributes(context, type);
+        // 结束标签
         let isSelfClosing = startWith(context.source, '/>');
         advanceBy(context, isSelfClosing ? 2 : 1);
         let tagType = ElementTypes.ELEMENT;
@@ -108,8 +112,8 @@ var Vue = (function (exports) {
             type: NodeTypes.ELEMENT,
             tag,
             tagType,
-            // 属性的解析待处理
-            props: []
+            // 属性的解析 这里面包括指令
+            props
         };
     }
     /**
@@ -145,6 +149,109 @@ var Vue = (function (exports) {
     function advanceBy(context, numberOfCharacters) {
         const { source } = context;
         context.source = source.slice(numberOfCharacters);
+    }
+    /**
+     * @处理div和v-if中间的空格
+     */
+    function advanceSpaces(context) {
+        const match = /^[\t\r\n\f ]+/.exec(context.source);
+        if (match) {
+            advanceBy(context, match[0].length);
+        }
+    }
+    /**
+     * @解析props
+     */
+    function parseAttributes(context, type) {
+        // 解析后的props
+        let props = [];
+        // 属性名
+        const attributeNames = new Set();
+        while (context.source.length > 0 &&
+            !startWith(context.source, '>') &&
+            !startWith(context.source, '/>')) {
+            const attr = parseAttribute(context, attributeNames);
+            if (type === TagType.Start) {
+                props.push(attr);
+            }
+            advanceSpaces(context);
+        }
+        return props;
+    }
+    /**
+     * @解析props
+     */
+    function parseAttribute(context, nameSet) {
+        // 获取属性名
+        const match = /^[^\t\r\n\f />][^\t\r\n\f />=]*/.exec(context.source); // 不为null
+        const name = match[0];
+        nameSet.add(name);
+        advanceBy(context, name.length);
+        let value = undefined;
+        if (/^[\t\r\n\f ]*=/.test(context.source)) {
+            advanceSpaces(context);
+            advanceBy(context, 1);
+            advanceSpaces(context);
+            value = parseAttributeValue(context);
+        }
+        // 针对v- 指令
+        if (/^(v-[A-Za-z0-9-]|:|\.|@|#)/.test(name)) {
+            // 获取指令名称
+            const match = /(?:^v-([a-z0-9-]+))?(?:(?::|^\.|^@|^#)(\[[^\]]+\]|[^\.]+))?(.+)?$/i.exec(name);
+            // 指令名。v-if 则获取 if
+            let dirName = match[1];
+            // TODO：指令参数  v-bind:arg
+            // let arg: any
+            // TODO：指令修饰符  v-on:click.modifiers
+            // const modifiers = match[3] ? match[3].slice(1).split('.') : []
+            return {
+                type: NodeTypes.DIRECTIVE,
+                name: dirName,
+                exp: value && {
+                    type: NodeTypes.SIMPLE_EXPRESSION,
+                    content: value.content,
+                    isStatic: false,
+                    loc: value.loc
+                },
+                arg: undefined,
+                modifiers: undefined,
+                loc: {}
+            };
+        }
+        return {
+            type: NodeTypes.ATTRIBUTE,
+            name,
+            value: value && {
+                type: NodeTypes.TEXT,
+                content: value.content,
+                loc: value.loc
+            },
+            loc: {}
+        };
+    }
+    /**
+     * 获取属性（attr）的 value
+     */
+    function parseAttributeValue(context) {
+        let content = '';
+        // 判断是单引号还是双引号
+        const quote = context.source[0];
+        const isQuoted = quote === `"` || quote === `'`;
+        // 引号处理
+        if (isQuoted) {
+            advanceBy(context, 1);
+            // 获取结束的 index
+            const endIndex = context.source.indexOf(quote);
+            // 获取指令的值。例如：v-if="isShow"，则值为 isShow
+            if (endIndex === -1) {
+                content = parseTextData(context, context.source.length);
+            }
+            else {
+                content = parseTextData(context, endIndex);
+                advanceBy(context, 1);
+            }
+        }
+        return { content, isQuoted, loc: {} };
     }
     /**
      * 从<结束,
@@ -212,7 +319,7 @@ var Vue = (function (exports) {
     function parseInterpolation(context) {
         const [open, close] = ['{{', '}}'];
         advanceBy(context, 2); // open.length
-        const closeIndex = context.source.indexOf(close, 2); // 越过{{
+        const closeIndex = context.source.indexOf(close);
         const preTrimContent = parseTextData(context, closeIndex);
         const content = preTrimContent.trim();
         advanceBy(context, 2);
@@ -234,9 +341,9 @@ var Vue = (function (exports) {
     //     return sum
     // }
     const isText = (node) => node.type === NodeTypes.INTERPOLATION || node.type === NodeTypes.TEXT;
-    const isOn = (key) => /^on{^a-z}/.test(key);
+    const isOn = (key) => /^on[^a-z]/.test(key);
     const isString = (value) => typeof value === 'string';
-    const isArray = (value) => value instanceof Array;
+    const isArray = (value) => Array.isArray(value);
     const isFunction = (value) => typeof value === 'function';
     const isObject = (value) => value !== null && typeof value === 'object';
     const hasChanged = (newVal, oldVal) => !Object.is(newVal, oldVal);
@@ -685,6 +792,12 @@ var Vue = (function (exports) {
         ShapeFlags[ShapeFlags["COMPONENT"] = 6] = "COMPONENT";
     })(ShapeFlags || (ShapeFlags = {}));
 
+    /**
+     * 创建注释节点
+     */
+    function createCommentVNode(text) {
+        return createVNode(Comment$1, null, text);
+    }
     // 组件: 进入isObeject 进入shapefalgs.stateful_comonent
     const Fragment = Symbol('Fragment'); // 段
     const Text$1 = Symbol('Text');
@@ -1006,8 +1119,16 @@ var Vue = (function (exports) {
          */
         const patchKeyedChildren = (oldChildren, newChildren, container, parentAnchor) => {
             let i = 0;
+            let newChildrenLength = newChildren.length;
             let oldChildrenEnd = oldChildren.length - 1;
             let newChildrenEnd = newChildren.length - 1;
+            /**
+             * 移动节点到指定位置
+             */
+            const move = (vnode, container, anchor) => {
+                const { el } = vnode;
+                hostInsert(el, container, anchor);
+            };
             // 1. 从前向后同步
             while (i <= oldChildrenEnd && i <= newChildrenEnd) {
                 const oldVNode = oldChildren[i];
@@ -1051,7 +1172,73 @@ var Vue = (function (exports) {
                     i++;
                 }
             }
-            else ;
+            // 5. 乱序的 diff 比对
+            else {
+                const oldStartIndex = i;
+                const newStartIndex = i;
+                const keyToNewIndexMap = new Map();
+                for (i = newStartIndex; i <= newChildrenEnd; i++) {
+                    const nextChild = normalizeVNode(newChildren[i]);
+                    if (nextChild.key != null) {
+                        keyToNewIndexMap.set(nextChild.key, i);
+                    }
+                }
+                let j;
+                let patched = 0;
+                const toBePatched = newChildrenEnd - newStartIndex + 1;
+                let moved = false;
+                let maxNewIndexSoFar = 0;
+                const newIndexToOldIndexMap = new Array(toBePatched);
+                for (i = 0; i < toBePatched; i++)
+                    newIndexToOldIndexMap[i] = 0;
+                for (i = oldStartIndex; i <= oldChildrenEnd; i++) {
+                    const prevChild = oldChildren[i];
+                    if (patched >= toBePatched) {
+                        unmount(prevChild);
+                        continue;
+                    }
+                    let newIndex;
+                    if (prevChild.key != null) {
+                        newIndex = keyToNewIndexMap.get(prevChild.key);
+                    }
+                    if (newIndex === undefined) {
+                        unmount(prevChild);
+                    }
+                    else {
+                        newIndexToOldIndexMap[newIndex - newStartIndex] = i + 1;
+                        if (newIndex >= maxNewIndexSoFar) {
+                            maxNewIndexSoFar = newIndex;
+                        }
+                        else {
+                            moved = true;
+                        }
+                        patch(prevChild, newChildren[newIndex], container, null);
+                        patched++;
+                    }
+                }
+                const increasingNewIndexSequence = moved
+                    ? getSequence(newIndexToOldIndexMap)
+                    : [];
+                j = increasingNewIndexSequence.length - 1;
+                for (i = toBePatched - 1; i >= 0; i--) {
+                    const nextIndex = newStartIndex + i;
+                    const nextChild = newChildren[nextIndex];
+                    const anchor = nextIndex + 1 < newChildrenLength
+                        ? newChildren[nextIndex + 1].el
+                        : parentAnchor;
+                    if (newIndexToOldIndexMap[i] === 0) {
+                        patch(null, nextChild, container, anchor);
+                    }
+                    else if (moved) {
+                        if (j < 0 || i !== increasingNewIndexSequence[j]) {
+                            move(nextChild, container, anchor);
+                        }
+                        else {
+                            j--;
+                        }
+                    }
+                }
+            }
         };
         const mountComponent = (newVNode, container, anchor) => {
             newVNode.component = createComponentInstance(newVNode);
@@ -1259,6 +1446,87 @@ var Vue = (function (exports) {
         // 这样返回...
         return { render };
     }
+    /**
+     * 获取最长递增子序列下标
+     * 维基百科：https://en.wikipedia.org/wiki/Longest_increasing_subsequence
+     * 百度百科：https://baike.baidu.com/item/%E6%9C%80%E9%95%BF%E9%80%92%E5%A2%9E%E5%AD%90%E5%BA%8F%E5%88%97/22828111
+     */
+    function getSequence(arr) {
+        // 获取一个数组浅拷贝。注意 p 的元素改变并不会影响 arr
+        // p 是一个最终的回溯数组，它会在最终的 result 回溯中被使用
+        // 它会在每次 result 发生变化时，记录 result 更新前最后一个索引的值
+        const p = arr.slice();
+        // 定义返回值（最长递增子序列下标），因为下标从 0 开始，所以它的初始值为 0
+        const result = [0];
+        let i, j, u, v, c;
+        // 当前数组的长度
+        const len = arr.length;
+        // 对数组中所有的元素进行 for 循环处理，i = 下标
+        for (i = 0; i < len; i++) {
+            // 根据下标获取当前对应元素
+            const arrI = arr[i];
+            // 
+            if (arrI !== 0) {
+                // 获取 result 中的最后一个元素，即：当前 result 中保存的最大值的下标
+                j = result[result.length - 1];
+                // arr[j] = 当前 result 中所保存的最大值
+                // arrI = 当前值
+                // 如果 arr[j] < arrI 。那么就证明，当前存在更大的序列，那么该下标就需要被放入到 result 的最后位置
+                if (arr[j] < arrI) {
+                    p[i] = j;
+                    // 把当前的下标 i 放入到 result 的最后位置
+                    result.push(i);
+                    continue;
+                }
+                // 不满足 arr[j] < arrI 的条件，就证明目前 result 中的最后位置保存着更大的数值的下标。
+                // 但是这个下标并不一定是一个递增的序列，比如： [1, 3] 和 [1, 2] 
+                // 所以我们还需要确定当前的序列是递增的。
+                // 计算方式就是通过：二分查找来进行的
+                // 初始下标
+                u = 0;
+                // 最终下标
+                v = result.length - 1;
+                // 只有初始下标 < 最终下标时才需要计算
+                while (u < v) {
+                    // (u + v) 转化为 32 位 2 进制，右移 1 位 === 取中间位置（向下取整）例如：8 >> 1 = 4;  9 >> 1 = 4; 5 >> 1 = 2
+                    // https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Reference/Operators/Right_shift
+                    // c 表示中间位。即：初始下标 + 最终下标 / 2 （向下取整）
+                    c = (u + v) >> 1;
+                    // 从 result 中根据 c（中间位），取出中间位的下标。
+                    // 然后利用中间位的下标，从 arr 中取出对应的值。
+                    // 即：arr[result[c]] = result 中间位的值
+                    // 如果：result 中间位的值 < arrI，则 u（初始下标）= 中间位 + 1。即：从中间向右移动一位，作为初始下标。 （下次直接从中间开始，往后计算即可）
+                    if (arr[result[c]] < arrI) {
+                        u = c + 1;
+                    }
+                    else {
+                        // 否则，则 v（最终下标） = 中间位。即：下次直接从 0 开始，计算到中间位置 即可。
+                        v = c;
+                    }
+                }
+                // 最终，经过 while 的二分运算可以计算出：目标下标位 u
+                // 利用 u 从 result 中获取下标，然后拿到 arr 中对应的值：arr[result[u]]
+                // 如果：arr[result[u]] > arrI 的，则证明当前  result 中存在的下标 《不是》 递增序列，则需要进行替换
+                if (arrI < arr[result[u]]) {
+                    if (u > 0) {
+                        p[i] = result[u - 1];
+                    }
+                    // 进行替换，替换为递增序列
+                    result[u] = i;
+                }
+            }
+        }
+        // 重新定义 u。此时：u = result 的长度
+        u = result.length;
+        // 重新定义 v。此时 v = result 的最后一个元素
+        v = result[u - 1];
+        // 自后向前处理 result，利用 p 中所保存的索引值，进行最后的一次回溯
+        while (u-- > 0) {
+            result[u] = v;
+            v = p[v];
+        }
+        return result;
+    }
 
     /**
      * @元素操作
@@ -1457,6 +1725,7 @@ var Vue = (function (exports) {
     const CREATE_ELEMENT_VNODE = Symbol('createElementVNode');
     const CREATE_VNODE = Symbol('createVNode');
     const TO_DISPLAY_STRING = Symbol('toDisplayString');
+    const CREATE_COMMENT = Symbol(`createCommentVNode`);
     /**
      * @保存节点处理方法
      * @用来标注节点要经过哪些处理流程
@@ -1464,8 +1733,60 @@ var Vue = (function (exports) {
     const helperNameMap = {
         [CREATE_ELEMENT_VNODE]: 'createElementVNode',
         [CREATE_VNODE]: 'createVNode',
-        [TO_DISPLAY_STRING]: 'toDisplayString'
+        [TO_DISPLAY_STRING]: 'toDisplayString',
+        [CREATE_COMMENT]: 'createCommentVNode'
     };
+
+    /**
+     * 返回VNode生成函数
+     * @param ssr
+     * @param isComponent
+     */
+    function getVNodeHelper(ssr, isComponent) {
+        return ssr || isComponent ? CREATE_VNODE : CREATE_ELEMENT_VNODE;
+    }
+    /**
+     * 是否为 v-slot
+     */
+    function isVSlot(p) {
+        return p.type === NodeTypes.DIRECTIVE && p.name === 'slot';
+    }
+    /**
+     * 返回 vnode 节点
+     */
+    function getMemoedVNodeCall(node) {
+        return node;
+    }
+    /**
+     * 填充 props
+     */
+    function injectProp(node, prop) {
+        let propsWithInjection;
+        let props = node.type === NodeTypes.VNODE_CALL ? node.props : node.arguments[2];
+        if (props == null || isString(props)) {
+            propsWithInjection = createObjectExpression([prop]);
+        }
+        else if (props.type === NodeTypes.JS_OBJECT_EXPRESSION) {
+            props.properties.unshift(prop);
+            propsWithInjection = props;
+        }
+        else {
+            propsWithInjection = createObjectExpression([prop]);
+        }
+        if (node.type === NodeTypes.VNODE_CALL) {
+            node.props = propsWithInjection;
+        }
+    }
+    /**
+     * 创建对象表达式节点
+     */
+    function createObjectExpression(properties) {
+        return {
+            type: NodeTypes.JS_OBJECT_EXPRESSION,
+            loc: {},
+            properties
+        };
+    }
 
     /**
      * @将ast转化为js的ast
@@ -1502,6 +1823,9 @@ var Vue = (function (exports) {
                 context.helpers.set(name, count + 1);
                 return name;
             },
+            replaceNode(node) {
+                context.parent.children[context.childIndex] = context.currentNode = node;
+            }
         };
         return context;
     }
@@ -1513,17 +1837,39 @@ var Vue = (function (exports) {
         for (let i = 0; i < nodeTransforms.length; i++) {
             const onExit = nodeTransforms[i](node, context);
             if (onExit) {
-                exitFns.push(onExit);
+                // 指令的 transforms 返回为 数组，所以需要解构
+                if (isArray(onExit)) {
+                    exitFns.push(...onExit);
+                }
+                else {
+                    exitFns.push(onExit);
+                }
+            }
+            // 因为触发了 replaceNode，可能会导致 context.currentNode 发生变化，所以需要在这里校正
+            if (!context.currentNode) {
+                // 节点已删除
+                return;
+            }
+            else {
+                // 节点更换
+                node = context.currentNode;
             }
         }
         // 根据node.type选择不同的处理
         switch (node.type) {
+            case NodeTypes.IF_BRANCH:
             case NodeTypes.ELEMENT:
             case NodeTypes.ROOT:
                 traverseChildren(node, context);
                 break;
             case NodeTypes.INTERPOLATION:
                 context.helper(TO_DISPLAY_STRING);
+                break;
+            // v-if 指令处理
+            case NodeTypes.IF:
+                for (let i = 0; i < node.branches.length; i++) {
+                    traverseNode(node.branches[i], context);
+                }
                 break;
         }
         context.currentNode = node;
@@ -1550,6 +1896,45 @@ var Vue = (function (exports) {
             }
         }
     }
+    /**
+     * 针对于指令的处理
+     * @param name 正则。匹配具体的指令
+     * @param fn 指令的具体处理方法，通常为闭包函数
+     * @returns 返回一个闭包函数
+     */
+    function createStructuralDirectiveTransform(name, fn) {
+        const matches = isString(name)
+            ? (n) => n === name
+            : (n) => name.test(n);
+        return (node, context) => {
+            if (node.type === NodeTypes.ELEMENT) {
+                const { props } = node;
+                // 结构的转换与 v-slot 无关
+                if (node.tagType === ElementTypes.TEMPLATE && props.some(isVSlot)) {
+                    return;
+                }
+                // 存储转化函数的数组
+                const exitFns = [];
+                // 遍历所有的 props
+                for (let i = 0; i < props.length; i++) {
+                    const prop = props[i];
+                    // 仅处理指令，并且该指令要匹配指定的正则
+                    if (prop.type === NodeTypes.DIRECTIVE && matches(prop.name)) {
+                        // 删除结构指令以避免无限递归
+                        props.splice(i, 1);
+                        i--;
+                        // fn 会返回具体的指令函数
+                        const onExit = fn(node, prop, context);
+                        // 存储到数组中
+                        if (onExit)
+                            exitFns.push(onExit);
+                    }
+                }
+                // 返回包含所有函数的数组
+                return exitFns;
+            }
+        };
+    }
 
     /**
      *
@@ -1573,6 +1958,52 @@ var Vue = (function (exports) {
             tag,
             props,
             children
+        };
+    }
+    /**
+     * 创建调用表达式的节点
+     */
+    function createCallExpression(callee, args) {
+        return {
+            type: NodeTypes.JS_CALL_EXPRESSION,
+            loc: {},
+            callee,
+            arguments: args
+        };
+    }
+    /**
+     * 创建条件表达式的节点
+     */
+    function createConditionalExpression(test, consequent, alternate, newline = true) {
+        return {
+            type: NodeTypes.JS_CONDITIONAL_EXPRESSION,
+            test,
+            consequent,
+            alternate,
+            newline,
+            loc: {}
+        };
+    }
+    /**
+     * 创建简单的表达式节点
+     */
+    function createSimpleExpression(content, isStatic) {
+        return {
+            type: NodeTypes.SIMPLE_EXPRESSION,
+            loc: {},
+            content,
+            isStatic
+        };
+    }
+    /**
+     * 创建对象属性节点
+     */
+    function createObjectProperty(key, value) {
+        return {
+            type: NodeTypes.JS_PROPERTY,
+            loc: {},
+            key: isString(key) ? createSimpleExpression(key, true) : key,
+            value
         };
     }
 
@@ -1636,12 +2067,78 @@ var Vue = (function (exports) {
     };
 
     /**
-     * 返回VNode生成函数
-     * @param ssr
-     * @param isComponent
+     * transformIf === exitFns。内部保存了所有 v-if、v-else、else-if 的处理函数
      */
-    function getVNodeHelper(ssr, isComponent) {
-        return ssr || isComponent ? CREATE_VNODE : CREATE_ELEMENT_VNODE;
+    const transformIf = createStructuralDirectiveTransform(/^(if|else|else-if)$/, (node, dir, context) => {
+        return processIf(node, dir, context, (ifNode, branch, isRoot) => {
+            // TODO: 目前无需处理兄弟节点情况
+            let key = 0;
+            // 退出回调。当所有子节点都已完成时，完成codegenNode
+            return () => {
+                if (isRoot) {
+                    ifNode.codegenNode = createCodegenNodeForBranch(branch, key, context);
+                }
+            };
+        });
+    });
+    /**
+     * v-if 的转化处理
+     */
+    function processIf(node, dir, context, processCodegen) {
+        // 仅处理 v-if
+        if (dir.name === 'if') {
+            // 创建 branch 属性
+            const branch = createIfBranch(node, dir);
+            // 生成 if 指令节点，包含 branches
+            const ifNode = {
+                type: NodeTypes.IF,
+                loc: node.loc,
+                branches: [branch]
+            };
+            // 切换 currentVNode，即：当前处理节点为 ifNode
+            context.replaceNode(ifNode);
+            // 生成对应的 codegen 属性
+            if (processCodegen) {
+                return processCodegen(ifNode, branch, true);
+            }
+        }
+    }
+    /**
+     * 创建 if 指令的 branch 属性节点
+     */
+    function createIfBranch(node, dir) {
+        return {
+            type: NodeTypes.IF_BRANCH,
+            loc: node.loc,
+            condition: dir.exp,
+            children: [node]
+        };
+    }
+    /**
+     * 生成分支节点的 codegenNode
+     */
+    function createCodegenNodeForBranch(branch, keyIndex, context) {
+        if (branch.condition) {
+            return createConditionalExpression(branch.condition, createChildrenCodegenNode(branch, keyIndex), 
+            // 以注释的形式展示 v-if.
+            createCallExpression(context.helper(CREATE_COMMENT), ['"v-if"', 'true']));
+        }
+        else {
+            return createChildrenCodegenNode(branch, keyIndex);
+        }
+    }
+    /**
+     * 创建指定子节点的 codegen 节点
+     */
+    function createChildrenCodegenNode(branch, keyIndex) {
+        const keyProperty = createObjectProperty(`key`, createSimpleExpression(`${keyIndex}`, false));
+        const { children } = branch;
+        const firstChild = children[0];
+        const ret = firstChild.codegenNode;
+        const vnodeCall = getMemoedVNodeCall(ret);
+        // 填充 props
+        injectProp(vnodeCall, keyProperty);
+        return ret;
     }
 
     // symbol Symbol
@@ -1739,6 +2236,12 @@ var Vue = (function (exports) {
      */
     function genNode(node, context) {
         switch (node.type) {
+            case NodeTypes.ELEMENT:
+                genNode(node.codegenNode, context);
+                break;
+            case NodeTypes.IF:
+                genNode(node.codegenNode, context);
+                break;
             // 复合表达式
             case NodeTypes.SIMPLE_EXPRESSION:
                 genExpression(node, context);
@@ -1757,7 +2260,40 @@ var Vue = (function (exports) {
             case NodeTypes.TEXT:
                 genText(node, context);
                 break;
+            // JS调用表达式的处理
+            case NodeTypes.JS_CALL_EXPRESSION:
+                genCallExpression(node, context);
+                break;
+            // JS条件表达式的处理
+            case NodeTypes.JS_CONDITIONAL_EXPRESSION:
+                genConditionalExpression(node, context);
+                break;
+            // 在 genNode 的 switch 中加上
+            case NodeTypes.JS_OBJECT_EXPRESSION:
+                genObjectExpression(node, context);
+                break;
         }
+    }
+    function genObjectExpression(node, context) {
+        const { push } = context;
+        const { properties } = node;
+        if (!properties.length) {
+            push(`{}`);
+            return;
+        }
+        push(`{ `);
+        for (let i = 0; i < properties.length; i++) {
+            const { key, value } = properties[i];
+            // key
+            genExpression(key, context);
+            push(`: `);
+            // value
+            genNode(value, context);
+            if (i < properties.length - 1) {
+                push(`, `);
+            }
+        }
+        push(` }`);
     }
     function genText(node, context) {
         context.push(JSON.stringify(node.content), node);
@@ -1824,11 +2360,68 @@ var Vue = (function (exports) {
         genNode(node.content, context);
         push(`)`);
     }
+    /**
+     * JS调用表达式的处理
+     */
+    function genCallExpression(node, context) {
+        const { push, helper } = context;
+        const callee = isString(node.callee) ? node.callee : helper(node.callee);
+        push(callee + `(`, node);
+        genNodeList(node.arguments, context);
+        push(`)`);
+    }
+    /**
+     * JS条件表达式的处理。
+     * 例如：
+     *  isShow
+            ? _createElementVNode("h1", null, ["你好，世界"])
+            : _createCommentVNode("v-if", true),
+     */
+    function genConditionalExpression(node, context) {
+        const { test, consequent, alternate, newline: needNewline } = node;
+        const { push, indent, deindent, newline } = context;
+        if (test.type === NodeTypes.SIMPLE_EXPRESSION) {
+            // 写入变量
+            genExpression(test, context);
+        }
+        // 换行
+        needNewline && indent();
+        // 缩进++
+        context.indentLevel++;
+        // 写入空格
+        needNewline || push(` `);
+        // 写入 ？
+        push(`? `);
+        // 写入满足条件的处理逻辑
+        genNode(consequent, context);
+        // 缩进 --
+        context.indentLevel--;
+        // 换行
+        needNewline && newline();
+        // 写入空格
+        needNewline || push(` `);
+        // 写入:
+        push(`: `);
+        // 判断 else 的类型是否也为 JS_CONDITIONAL_EXPRESSION
+        const isNested = alternate.type === NodeTypes.JS_CONDITIONAL_EXPRESSION;
+        // 不是则缩进++
+        if (!isNested) {
+            context.indentLevel++;
+        }
+        // 写入 else （不满足条件）的处理逻辑
+        genNode(alternate, context);
+        // 缩进--
+        if (!isNested) {
+            context.indentLevel--;
+        }
+        // 控制缩进 + 换行
+        needNewline && deindent();
+    }
 
     function baseCompile(template, option = {}) {
         const ast = baseParse(template);
         // ast对象
-        transform(ast, extend(option, { nodeTransforms: [transformElement, transformText] }));
+        transform(ast, extend(option, { nodeTransforms: [transformElement, transformText, transformIf] }));
         console.log(ast);
         return generate(ast);
     }
@@ -1856,6 +2449,7 @@ var Vue = (function (exports) {
     exports.Text = Text$1;
     exports.compile = compileToFunction;
     exports.computed = computed;
+    exports.createCommentVNode = createCommentVNode;
     exports.createElementVNode = createVNode;
     exports.effect = effect;
     exports.h = h;

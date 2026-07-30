@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>源码 Vue Compile 指令</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+</head>
+
+<body>
+    <div id="app"></div>
+
+</body>
+
+<script>
+    const { compile, render, h } = Vue
+    const template = `<div><h1 v-show='isShow'>Hello</h1><p>vue</p> </div>`
+    const renderFn = compile(template)
+    // function render(_ctx, _cache) {
+    //   with (_ctx) {
+    //     const { vShow: _vShow, createElementVNode: _createElementVNode, withDirectives: _withDirectives, openBlock: _openBlock, createElementBlock: _createElementBlock } = _Vue
+    //     return (_openBlock(), _createElementBlock("div", null, [
+    //       _withDirectives(_createElementVNode("h1", null, "Hello", 512 /* NEED_PATCH */), [
+    //         [_vShow, isShow]
+    //       ]),
+    //       _cache[0] || (_cache[0] = _createElementVNode("p", null, "vue", -1 /* CACHED */))
+    //     ]))
+    //   }
+    // }
+    console.log(String(renderFn))
+    // options API
+    const component = {
+        data() {
+            return {
+                isShow: false
+            }
+        },
+        created() {
+            setTimeout(() => {
+                this.isShow = true
+            }, 3000)
+        },
+        render: renderFn
+    }
+    render(h(component), document.querySelector('#app'))
+</script>
+
+</html>

@@ -1,3 +1,7 @@
+/**
+ * 创建注释节点
+ */
+export declare function createCommentVNode(text: any): VNode;
 export interface VNode {
     __v_isVNode: true;
     type: any;

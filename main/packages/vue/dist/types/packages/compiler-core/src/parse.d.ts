@@ -1,4 +1,4 @@
-export interface ParseContext {
+export interface ParserContext {
     source: string;
 }
 /**

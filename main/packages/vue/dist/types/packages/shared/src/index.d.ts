@@ -1,9 +1,9 @@
 export declare const isText: (node: any) => boolean;
 export declare const isOn: (key: string) => boolean;
-export declare const isString: (value: unknown) => boolean;
-export declare const isArray: (value: unknown) => boolean;
-export declare const isFunction: (value: unknown) => boolean;
-export declare const isObject: (value: unknown) => boolean;
+export declare const isString: (value: unknown) => value is string;
+export declare const isArray: (value: unknown) => value is any[];
+export declare const isFunction: (value: unknown) => value is Function;
+export declare const isObject: (value: unknown) => value is Record<any, any>;
 export declare const hasChanged: (newVal: any, oldVal: any) => boolean;
 export declare const extend: {
     <T extends {}, U>(target: T, source: U): T & U;

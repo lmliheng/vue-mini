@@ -1,5 +1,5 @@
 
-export interface ParseContext {
+export interface ParserContext {
     source: string
 }
 
@@ -11,14 +11,14 @@ export interface ParseContext {
  */
 
 export function baseParse(content: string) {
-    // 生成parseContext
-    const context = createParseContext(content)
+    // 生成ParserContext
+    const context = createParserContext(content)
     // 解析context
     const children = parseChildren(context, [])
     return createRoot(children)
 }
 
-function createParseContext(content: string): ParseContext {
+function createParserContext(content: string): ParserContext {
     return {
         source: content
     }
@@ -89,7 +89,7 @@ const enum TagType {
  * 对标签处理的入口函数
  * 有parseChildren和parseTag函数
  */
-// NOTE: context: ParseContext
+// NOTE: context: ParserContext
 function parseElement(context, ancestors) {
     const element = parseTag(context, TagType.Start)
     ancestors.push(element)
@@ -112,8 +112,12 @@ function parseTag(context: any, type: TagType): any {
     const tag = match[1]
     advanceBy(context, match[0].length)
 
-    let isSelfClosing = startWith(context.source, '/>')
+    // 处理指令
+    advanceSpaces(context)
+    let props = parseAttributes(context, type)
 
+    // 结束标签
+    let isSelfClosing = startWith(context.source, '/>')
     advanceBy(context, isSelfClosing ? 2 : 1)
 
     let tagType = ElementTypes.ELEMENT
@@ -122,15 +126,15 @@ function parseTag(context: any, type: TagType): any {
         type: NodeTypes.ELEMENT,
         tag,
         tagType,
-        // 属性的解析待处理
-        props: []
+        // 属性的解析 这里面包括指令
+        props
     }
 }
 
 /**
  * 核心函数
  */
-function parseChildren(context: ParseContext, ancestors) {
+function parseChildren(context: ParserContext, ancestors) {
     const nodes = []
 
     //NOTE : 这个while做了什么
@@ -168,6 +172,125 @@ function advanceBy(context, numberOfCharacters: number): void {
     const { source } = context
     context.source = source.slice(numberOfCharacters)
 }
+/**
+ * @处理div和v-if中间的空格
+ */
+function advanceSpaces(context: ParserContext) {
+    const match = /^[\t\r\n\f ]+/.exec(context.source)
+    if (match) {
+        advanceBy(context, match[0].length)
+    }
+}
+
+/**
+ * @解析props
+ */
+function parseAttributes(context, type) {
+    // 解析后的props
+    let props: any[] = []
+    // 属性名
+    const attributeNames = new Set<string>()
+    while (
+        context.source.length > 0 &&
+        !startWith(context.source, '>') &&
+        !startWith(context.source, '/>')
+    ) {
+        const attr = parseAttribute(context, attributeNames)
+        if (type === TagType.Start) {
+            props.push(attr)
+        }
+        advanceSpaces(context)
+
+    }
+    return props
+}
+/**
+ * @解析props
+ */
+function parseAttribute(context, nameSet: Set<string>) {
+    // 获取属性名
+    const match = /^[^\t\r\n\f />][^\t\r\n\f />=]*/.exec(context.source)! // 不为null
+
+    const name = match[0]
+    nameSet.add(name)
+    advanceBy(context, name.length)
+    let value: any = undefined
+    if (/^[\t\r\n\f ]*=/.test(context.source)) {
+        advanceSpaces(context)
+        advanceBy(context, 1)
+        advanceSpaces(context)
+        value = parseAttributeValue(context)
+    }
+    // 针对v- 指令
+    if (/^(v-[A-Za-z0-9-]|:|\.|@|#)/.test(name)) {
+        // 获取指令名称
+        const match =
+            /(?:^v-([a-z0-9-]+))?(?:(?::|^\.|^@|^#)(\[[^\]]+\]|[^\.]+))?(.+)?$/i.exec(
+                name
+            )!
+
+        // 指令名。v-if 则获取 if
+        let dirName = match[1]
+        // TODO：指令参数  v-bind:arg
+        // let arg: any
+
+        // TODO：指令修饰符  v-on:click.modifiers
+        // const modifiers = match[3] ? match[3].slice(1).split('.') : []
+
+        return {
+            type: NodeTypes.DIRECTIVE,
+            name: dirName,
+            exp: value && {
+                type: NodeTypes.SIMPLE_EXPRESSION,
+                content: value.content,
+                isStatic: false,
+                loc: value.loc
+            },
+            arg: undefined,
+            modifiers: undefined,
+            loc: {}
+        }
+    }
+
+    return {
+        type: NodeTypes.ATTRIBUTE,
+        name,
+        value: value && {
+            type: NodeTypes.TEXT,
+            content: value.content,
+            loc: value.loc
+        },
+        loc: {}
+    }
+}
+
+/**
+ * 获取属性（attr）的 value
+ */
+function parseAttributeValue(context: ParserContext) {
+    let content = ''
+
+    // 判断是单引号还是双引号
+    const quote = context.source[0]
+    const isQuoted = quote === `"` || quote === `'`
+    // 引号处理
+    if (isQuoted) {
+        advanceBy(context, 1)
+        // 获取结束的 index
+        const endIndex = context.source.indexOf(quote)
+        // 获取指令的值。例如：v-if="isShow"，则值为 isShow
+        if (endIndex === -1) {
+            content = parseTextData(context, context.source.length)
+        } else {
+            content = parseTextData(context, endIndex)
+            advanceBy(context, 1)
+        }
+    }
+
+    return { content, isQuoted, loc: {} }
+}
+
+
 
 /**
  * 从<结束,
@@ -194,7 +317,7 @@ function parseText(context) {
 
 }
 
-function parseTextData(context: ParseContext, length: number): string {
+function parseTextData(context: ParserContext, length: number): string {
     const rawText = context.source.slice(0, length)
     // context.source 后移length单位长度
     advanceBy(context, length)
@@ -214,7 +337,7 @@ function startWith(source: string, searchString): boolean {
  * ancestors是什么,是一个数组
  */
 // context: ParserContext
-function isEnd(context: ParseContext, ancestors): boolean {
+function isEnd(context: ParserContext, ancestors): boolean {
     const s = context.source
     if (startWith(s, '</')) {
         for (let i = ancestors.length - 1; i >= 0; i--) {
@@ -243,11 +366,11 @@ function pushNode(nodes, node): void {
 /**
  * @处理interpolation数据
  */
-function parseInterpolation(context: ParseContext) {
+function parseInterpolation(context: ParserContext) {
     const [open, close] = ['{{', '}}']
     advanceBy(context, 2)// open.length
 
-    const closeIndex = context.source.indexOf(close, 2)// 越过{{
+    const closeIndex = context.source.indexOf(close)
     const preTrimContent = parseTextData(context, closeIndex)
     const content = preTrimContent.trim()
     advanceBy(context, 2)
