@@ -1,7 +1,9 @@
 {
   "compilerOptions": {
-    "rootDir": ".",
-    "outDir": "packages/vue/dist/",
+
+    "rootDir": "./packages",
+    "outDir": "dist",
+    
     "module": "esnext",
     "target": "esnext",
     "types": [],
@@ -19,7 +21,9 @@
     "moduleDetection": "force",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
+
     "baseUrl": ".",
+
     "paths": {
       "@vue/*": [
         "packages/*/src"

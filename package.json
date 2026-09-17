@@ -1,14 +1,13 @@
 {
-  "name": "main",
-  "version": "1.0.0",
-  "description": "",
+  "name": "Vue-mini",
+  "version": "1.0.1",
+  "description": "从0开始写一个vue",
   "main": "index.js",
   "scripts": {
     "dev": "rollup -c -w",
-    "build": "rollup -c",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "build": "rollup -c"
   },
-  "keywords": [],
+  "keywords": ["vue","vue-mini","响应式"],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
